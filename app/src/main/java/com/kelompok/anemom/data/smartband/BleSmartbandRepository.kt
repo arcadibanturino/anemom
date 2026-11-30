@@ -52,6 +52,9 @@ import java.util.concurrent.ConcurrentHashMap
  *  - PPG (notify): seq u16 LE, count u8, flags u8 (bit0 kulit menempel, bit1 jenuh),
  *    lalu per sampel red u24 LE + ir u24 LE. Butuh MTU >= 67, jadi MTU diminta 247.
  *  - Battery Service standar 0x180F / 0x2A19.
+ *  - Firmware V11 (`firmware/anemom_smartband_v11`, algoritma riset dosen, 100 Hz) menambah:
+ *    Status (notify) 12 byte dan Result (notify) JSON fitur per potongan sampai '\n'.
+ *    Bila keduanya ada, [measuresOnDevice] = true; lihat [BandProtocol].
  *
  * Nilai yang dikirim ke layar dan disimpan adalah nilai MENTAH sensor (intensitas pantulan);
  * gelombangnya terbalik (turun saat denyut), lihat [waveInverted].
@@ -60,7 +63,22 @@ import java.util.concurrent.ConcurrentHashMap
 class BleSmartbandRepository(private val context: Context) : SmartbandRepository {
 
     override val isSimulated: Boolean = false
-    override val sampleRateHz: Int = SAMPLE_RATE_HZ
+
+    /** Firmware V11: 100 Hz (dari status). Firmware lama: [SAMPLE_RATE_HZ]. */
+    @Volatile private var rateHz: Int = SAMPLE_RATE_HZ
+    override val sampleRateHz: Int get() = rateHz
+
+    @Volatile private var hasDeviceMeasurement = false
+    override val measuresOnDevice: Boolean get() = hasDeviceMeasurement
+
+    private val _bandStatus = MutableSharedFlow<BandStatus>(extraBufferCapacity = 16)
+    override val bandStatus: Flow<BandStatus> = _bandStatus
+
+    private val _measurements = MutableSharedFlow<BandMeasurement>(extraBufferCapacity = 4)
+    override val measurements: Flow<BandMeasurement> = _measurements
+
+    /** Menyambung potongan JSON hasil; hanya diakses dari callback GATT. */
+    private val resultAssembler = ResultAssembler()
     override val waveInverted: Boolean = true
     override val requiredPermissions: Array<String> = permissions()
 
@@ -171,6 +189,9 @@ class BleSmartbandRepository(private val context: Context) : SmartbandRepository
             if (service.getCharacteristic(PPG_UUID) == null || service.getCharacteristic(CONTROL_UUID) == null) {
                 throw IllegalStateException("Firmware smartband tidak sesuai.")
             }
+            hasDeviceMeasurement =
+                service.getCharacteristic(STATUS_UUID) != null && service.getCharacteristic(RESULT_UUID) != null
+            rateHz = if (hasDeviceMeasurement) V11_SAMPLE_RATE_HZ else SAMPLE_RATE_HZ
             val battery = readBattery()
             val info = (lastScan[deviceId] ?: SmartbandInfo(id = deviceId, name = "Anemom Band"))
                 .copy(batteryPercent = battery, lastSyncAtMillis = System.currentTimeMillis())
@@ -200,6 +221,9 @@ class BleSmartbandRepository(private val context: Context) : SmartbandRepository
         val service = g.getService(SERVICE_UUID) ?: throw IllegalStateException("Layanan smartband tidak ada.")
         val ppg = service.getCharacteristic(PPG_UUID)
         val control = service.getCharacteristic(CONTROL_UUID)
+        // Firmware V11: status + hasil. Firmware lama: null.
+        val status = service.getCharacteristic(STATUS_UUID)
+        val result = service.getCharacteristic(RESULT_UUID)
 
         // Mulai mendengar sebelum sensor dinyalakan agar paket pertama tidak hilang.
         launch(start = CoroutineStart.UNDISPATCHED) {
@@ -216,13 +240,18 @@ class BleSmartbandRepository(private val context: Context) : SmartbandRepository
         }
 
         try {
+            resultAssembler.reset()
             setNotify(ppg, true)
+            if (status != null) setNotify(status, true)
+            if (result != null) setNotify(result, true)
             writeControl(control, START)
             awaitCancellation()
         } finally {
             withContext(NonCancellable) {
                 runCatching { writeControl(control, STOP) }
                 runCatching { setNotify(ppg, false) }
+                if (status != null) runCatching { setNotify(status, false) }
+                if (result != null) runCatching { setNotify(result, false) }
             }
         }
     }
@@ -371,13 +400,27 @@ class BleSmartbandRepository(private val context: Context) : SmartbandRepository
 
         // Android 13+
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
-            if (c.uuid == PPG_UUID) events.tryEmit(BandEvent.Packet(value))
+            onNotify(c, value)
         }
 
         @Deprecated("Android 12 ke bawah")
         @Suppress("DEPRECATION")
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
-            if (c.uuid == PPG_UUID) events.tryEmit(BandEvent.Packet(c.value?.copyOf() ?: return))
+            onNotify(c, c.value?.copyOf() ?: return)
+        }
+    }
+
+    /** Notifikasi dari smartband: PPG ke [events], status dan hasil (firmware V11) ke flow masing-masing. */
+    private fun onNotify(c: BluetoothGattCharacteristic, value: ByteArray) {
+        when (c.uuid) {
+            PPG_UUID -> events.tryEmit(BandEvent.Packet(value))
+            STATUS_UUID -> BandProtocol.parseStatus(value)?.let {
+                rateHz = it.sampleRateHz
+                _bandStatus.tryEmit(it)
+            }
+            RESULT_UUID -> resultAssembler.add(value)
+                ?.let(BandProtocol::parseMeasurement)
+                ?.let { _measurements.tryEmit(it) }
         }
     }
 
@@ -404,7 +447,11 @@ class BleSmartbandRepository(private val context: Context) : SmartbandRepository
     private fun u24(b: ByteArray, i: Int) = u8(b, i) or (u8(b, i + 1) shl 8) or (u8(b, i + 2) shl 16)
 
     companion object {
+        /** Firmware BLE lama. */
         const val SAMPLE_RATE_HZ = 50
+
+        /** Firmware V11 (algoritma dosen). */
+        const val V11_SAMPLE_RATE_HZ = 100
         private const val MTU = 247
         private const val SCAN_MILLIS = 4_000L
         private const val CONNECT_TIMEOUT_MILLIS = 10_000L
@@ -416,6 +463,8 @@ class BleSmartbandRepository(private val context: Context) : SmartbandRepository
         val SERVICE_UUID: UUID = UUID.fromString("6e0a0001-7a3b-4c1e-9f00-616e656d6f6d")
         val CONTROL_UUID: UUID = UUID.fromString("6e0a0002-7a3b-4c1e-9f00-616e656d6f6d")
         val PPG_UUID: UUID = UUID.fromString("6e0a0003-7a3b-4c1e-9f00-616e656d6f6d")
+        val STATUS_UUID: UUID = UUID.fromString("6e0a0004-7a3b-4c1e-9f00-616e656d6f6d")
+        val RESULT_UUID: UUID = UUID.fromString("6e0a0005-7a3b-4c1e-9f00-616e656d6f6d")
         val BATTERY_SERVICE: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
         val BATTERY_LEVEL: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
         val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")

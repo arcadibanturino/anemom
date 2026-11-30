@@ -63,6 +63,7 @@ import androidx.navigation.navArgument
 import com.kelompok.anemom.ui.skrining.AiScanScreen
 import com.kelompok.anemom.ui.skrining.InputHbScreen
 import com.kelompok.anemom.ui.skrining.SkriningScreen
+import com.kelompok.anemom.ui.skrining.hasil.HasilSkriningScreen
 import com.kelompok.anemom.ui.skrining.smartband.PpgRecordScreen
 import com.kelompok.anemom.ui.skrining.smartband.SmartbandConnectScreen
 import com.kelompok.anemom.ui.ttd.TtdScreen
@@ -109,7 +110,9 @@ private const val ROUTE_Smartband = "Smartband"
 /** Rekam PPG, dibuka dari Koneksi Bluetooth. */
 private const val ROUTE_PPG_RECORD = "ppg_record"
 private const val ROUTE_INPUT_HB = "input_hb"
-private val skriningSubRoutes = setOf(ROUTE_AI_SCAN, ROUTE_Smartband, ROUTE_PPG_RECORD, ROUTE_INPUT_HB)
+/** Hasil skrining: ringkasan + Hb lab, AI Scan Mata, Smartband. */
+private const val ROUTE_SCREENING_RESULT = "hasil_skrining"
+private val skriningSubRoutes = setOf(ROUTE_AI_SCAN, ROUTE_Smartband, ROUTE_PPG_RECORD, ROUTE_INPUT_HB, ROUTE_SCREENING_RESULT)
 
 /** Tab yang menyala untuk sebuah route. */
 private fun tabFor(route: String?): MainTab? = when {
@@ -267,7 +270,16 @@ fun MainScreen(
                     onBack = { tabNavController.navigateToTab(MainTab.Beranda) },
                     onAiScan = { tabNavController.navigate(ROUTE_AI_SCAN) },
                     onSmartband = { tabNavController.navigate(ROUTE_Smartband) },
-                    onInputHb = { tabNavController.navigate(ROUTE_INPUT_HB) }
+                    onInputHb = { tabNavController.navigate(ROUTE_INPUT_HB) },
+                    onResult = { tabNavController.navigate(ROUTE_SCREENING_RESULT) }
+                )
+            }
+            composable(ROUTE_SCREENING_RESULT) {
+                HasilSkriningScreen(
+                    onBack = { tabNavController.popBackStack() },
+                    onInputHb = { tabNavController.navigate(ROUTE_INPUT_HB) },
+                    onAiScan = { tabNavController.navigate(ROUTE_AI_SCAN) },
+                    onSmartband = { tabNavController.navigate(ROUTE_Smartband) }
                 )
             }
             composable(MainTab.Riwayat.route) {
@@ -292,6 +304,7 @@ fun MainScreen(
             composable(ROUTE_PPG_RECORD) {
                 PpgRecordScreen(
                     onBack = { tabNavController.popBackStack() },
+                    onOpenResult = { tabNavController.navigate(ROUTE_SCREENING_RESULT) },
                     onManageConnection = {
                         // Kembali ke Koneksi Bluetooth; kalau tidak ada di tumpukan, buka baru.
                         if (!tabNavController.popBackStack(ROUTE_Smartband, inclusive = false)) {

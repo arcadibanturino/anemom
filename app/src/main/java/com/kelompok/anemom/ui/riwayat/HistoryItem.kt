@@ -92,10 +92,13 @@ internal fun HistoryItem.chip(): HistoryChip? = when (this) {
             HbRisk.HIGH -> HistoryChip(label, RedBg, ErrorRed)
         }
     }
-    is HistoryItem.Scan -> when (screening.label) {
-        "anemia" -> HistoryChip("Disarankan cek Hb", AmberBg, AmberText)
-        "non_anemia" -> HistoryChip("Tidak ada tanda", GreenBg, GreenText)
-        else -> if (screening.status == "failed") null else HistoryChip("Diproses", Pink100, MutedText)
+    is HistoryItem.Scan -> when {
+        screening.label == "anemia" -> HistoryChip("Disarankan cek Hb", AmberBg, AmberText)
+        screening.label == "non_anemia" -> HistoryChip("Tidak ada tanda", GreenBg, GreenText)
+        screening.status == "failed" -> null
+        // PPG selesai tanpa label: estimasi Hb dari model eksperimental, tidak dinilai normal/rendah.
+        kind == HistoryKind.PPG && screening.status == "done" -> HistoryChip("Eksperimental", AmberBg, AmberText)
+        else -> HistoryChip("Diproses", Pink100, MutedText)
     }
 }
 

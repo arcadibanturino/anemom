@@ -70,11 +70,19 @@ fun HistoryItem.toDetail(): HistoryDetail = when (this) {
             value = mainValue(),
             unit = null,
             status = chip(),
-            chipNote = "Hasil skrining awal; bukan kadar Hb darah dan bukan diagnosis.",
+            chipNote = if (isPpg) {
+                "Estimasi dari model penelitian yang belum tervalidasi; bukan kadar Hb darah dan bukan diagnosis."
+            } else {
+                "Hasil skrining awal; bukan kadar Hb darah dan bukan diagnosis."
+            },
             rows = listOfNotNull(
                 "Tanggal dan waktu" to at.format(longDateTime),
                 "Metode pemeriksaan" to if (isPpg) "Sinyal optik PPG dari smartband" else "Foto konjungtiva mata (U-Net + model warna)",
                 s.scoreThreshold?.let { "Batas skrining" to "${(it * 100).toInt()}/100" },
+                s.ppg?.heartRate?.let { "Denyut" to "$it bpm" },
+                s.ppg?.spo2?.let { "SpO2 (perkiraan)" to "±${it.toInt()}%" },
+                s.ppg?.sqi?.let { "Kualitas sinyal (SQI)" to "${it.toInt()}%" },
+                s.ppg?.durationSeconds?.let { "Lama rekaman" to "$it detik" },
                 "Sumber data" to if (isPpg) "Smartband Anemom" else "AI Scan Mata · Aplikasi Anemom",
                 s.pregnancyWeek?.let { "Kondisi kehamilan" to "$it minggu · ${trimesterText(it)}" }
             ),
@@ -88,7 +96,8 @@ fun HistoryItem.toDetail(): HistoryDetail = when (this) {
                 "Lanjutkan TTD sesuai anjuran" to "Jangan mengubah dosis TTD berdasarkan hasil skrining."
             ),
             footnote = if (isPpg) {
-                "Sinyal PPG adalah sinyal optik, bukan kadar Hb darah."
+                "Sinyal PPG adalah sinyal optik. Estimasi Hb dihitung model dari dataset penelitian dosen " +
+                    "(110 pengukuran) yang ketepatannya belum lebih baik daripada rata-rata, jadi tidak dipakai untuk saran."
             } else {
                 "Skor AI adalah peluang menurut model penelitian, bukan kadar Hb darah. Hasil dapat berbeda antar foto."
             }

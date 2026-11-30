@@ -33,15 +33,31 @@ data class Screening(
     /** Batas skrining yang dipakai model; null untuk hasil lama. */
     val scoreThreshold: Float?,
     val inferenceSource: String?,
-    val pregnancyWeek: Int? = null
+    val pregnancyWeek: Int? = null,
+    /** true = model penelitian/eksperimental. PPG: estimasi Hb belum tervalidasi, tidak dipakai untuk saran. */
+    val researchOnly: Boolean? = null,
+    /** Ringkasan rekaman smartband (hanya `ppg_band`). */
+    val ppg: PpgSummary? = null
+)
+
+/** Ringkasan satu rekaman smartband dari server. */
+data class PpgSummary(
+    val durationSeconds: Int?,
+    val heartRate: Int?,
+    /** SpO2 perkiraan (rumus empiris firmware, belum tervalidasi klinis). */
+    val spo2: Float?,
+    /** Signal Quality Index akhir (0..100). */
+    val sqi: Float?,
+    /** Bagian rekaman yang layak (0..1). */
+    val validRatio: Float?
 )
 
 /**
  * Skrining ke server (POST /screenings/eye, /screenings/ppg, GET /screenings).
  *
  * [submitEye] dipakai layar AI Scan Mata (foto sudah dipotong sesuai kotak panduan dan lolos
- * pemeriksaan U-Net di HP). [submitPpg] belum dipakai: Smartband masih simulasi, jadi jangan
- * mengirim data simulasi ke server; panggil saat band asli tersambung.
+ * pemeriksaan U-Net di HP). [submitPpg] dipakai Rekam PPG dengan smartband firmware V11: server
+ * menyimpan fitur dan mengisi `est_hb` dari model eksperimental (ml-service /predict/ppg).
  */
 class ScreeningRepository(
     private val api: ApiService,
@@ -107,5 +123,15 @@ private fun ScreeningDto.toModel() = Screening(
     score = score?.toFloat(),
     scoreThreshold = scoreThreshold?.toFloat(),
     inferenceSource = inferenceSource,
-    pregnancyWeek = pregnancyWeek
+    pregnancyWeek = pregnancyWeek,
+    researchOnly = researchOnly,
+    ppg = ppg?.let {
+        PpgSummary(
+            durationSeconds = it.durationSeconds,
+            heartRate = it.heartRate,
+            spo2 = it.spo2?.toFloat(),
+            sqi = it.sqi?.toFloat(),
+            validRatio = it.qualityScore?.toFloat()
+        )
+    }
 )

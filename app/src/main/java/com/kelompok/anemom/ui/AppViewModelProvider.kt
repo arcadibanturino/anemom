@@ -21,6 +21,7 @@ import com.kelompok.anemom.ui.riwayat.HistoryDetailViewModel
 import com.kelompok.anemom.ui.privasi.PrivacyViewModel
 import com.kelompok.anemom.ui.skrining.InputHbViewModel
 import com.kelompok.anemom.ui.skrining.smartband.PpgRecordViewModel
+import com.kelompok.anemom.ui.skrining.hasil.HasilSkriningViewModel
 import com.kelompok.anemom.ui.skrining.smartband.SmartbandConnectViewModel
 import com.kelompok.anemom.ui.splash.SplashViewModel
 import com.kelompok.anemom.ui.ttd.TtdViewModel
@@ -73,7 +74,12 @@ object AppViewModelProvider {
             InputHbViewModel(anemomApp().container.hbRepository, anemomApp().container.authRepository)
         }
         initializer { SmartbandConnectViewModel(anemomApp().container.smartbandRepository) }
-        initializer { PpgRecordViewModel(anemomApp().container.smartbandRepository) }
+        initializer {
+            PpgRecordViewModel(anemomApp().container.smartbandRepository, anemomApp().container.screeningRepository)
+        }
+        initializer {
+            HasilSkriningViewModel(anemomApp().container.hbRepository, anemomApp().container.screeningRepository)
+        }
         initializer {
             val app = anemomApp()
             // Model segmentasi dimuat saat foto pertama diperiksa, bukan saat layar dibuka.

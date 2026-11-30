@@ -221,6 +221,16 @@ final class ScreeningController
         $source = $rv->enum('inference_source', ['on_device', 'server'], false);
         $rv->check();
 
+        // Tanpa hasil dari HP: minta estimasi Hb ke ml-service (eksperimental). Gagal = tetap disimpan tanpa estimasi.
+        // label dan risk TIDAK diisi dari estimasi ini: model belum tervalidasi, jadi tidak boleh menentukan saran.
+        $serverEstimate = false;
+        if ($result === null && $features !== null && ($pred = \Anemom\PpgInference::predict($features)) !== null) {
+            $estHb = round(max(3.0, min(20.0, (float)$pred['est_hb'])), 1);
+            $modelVer = isset($pred['model_version']) ? substr((string)$pred['model_version'], 0, 20) : null;
+            $source = 'server';
+            $serverEstimate = true;
+        }
+
         $deviceId = null;
         if ($deviceUid !== null) {
             $d = Db::one('SELECT id FROM devices WHERE user_id = ? AND device_uid = ?', [$uid, $deviceUid]);
@@ -249,8 +259,10 @@ final class ScreeningController
             $id = Db::insert(
                 'INSERT INTO screenings (user_id, client_uuid, method, measured_at, pregnancy_week, label, est_hb, risk, confidence, ppg_session_id, model_id, inference_source)
                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-                [$uid, $uuid, 'ppg_band', $started, $weeks, $label, $estHb, $estHb === null ? null : Domain::classify($estHb),
-                 $conf, $ppgId, self::modelId('ppg_hb', $modelVer), $result === null ? null : ($source ?? 'on_device')]
+                [$uid, $uuid, 'ppg_band', $started, $weeks, $label, $estHb,
+                 $estHb === null || $serverEstimate ? null : Domain::classify($estHb),
+                 $conf, $ppgId, self::modelId('ppg_hb', $modelVer),
+                 $serverEstimate ? 'server' : ($result === null ? null : ($source ?? 'on_device'))]
             );
             if ($deviceId !== null) {
                 Db::run('UPDATE devices SET last_seen_at = UTC_TIMESTAMP() WHERE id = ?', [$deviceId]);
@@ -388,6 +400,23 @@ final class ScreeningController
         $threshold = is_array($jobResult) && is_numeric($jobResult['threshold'] ?? null) ? (float)$jobResult['threshold'] : null;
         $model = $r['model_id'] ? Db::one('SELECT name, version FROM ai_models WHERE id = ?', [$r['model_id']]) : null;
         $segModel = ($r['seg_model_id'] ?? null) ? Db::one('SELECT name, version, architecture FROM ai_models WHERE id = ?', [$r['seg_model_id']]) : null;
+        $ppg = null;
+        if ($r['ppg_session_id'] !== null) {
+            $s = Db::one('SELECT duration_s, sample_rate_hz, hr_bpm, spo2_pct, signal_quality, quality_score,
+                                 JSON_EXTRACT(features, "$.sqi_final") AS sqi
+                          FROM ppg_sessions WHERE id = ?', [$r['ppg_session_id']]);
+            if ($s) {
+                $ppg = [
+                    'duration_s' => (int)$s['duration_s'],
+                    'sample_rate_hz' => (int)$s['sample_rate_hz'],
+                    'hr_bpm' => $s['hr_bpm'] === null ? null : (int)$s['hr_bpm'],
+                    'spo2_pct' => $s['spo2_pct'] === null ? null : (float)$s['spo2_pct'],
+                    'signal_quality' => $s['signal_quality'],
+                    'quality_score' => $s['quality_score'] === null ? null : (float)$s['quality_score'],
+                    'sqi' => is_numeric($s['sqi']) ? round((float)$s['sqi'], 1) : null,
+                ];
+            }
+        }
         return [
             'id' => (int)$r['id'],
             'client_uuid' => $r['client_uuid'],
@@ -402,12 +431,15 @@ final class ScreeningController
             'confidence' => $r['confidence'] === null ? null : (float)$r['confidence'],
             'score' => $score === null ? null : round($score, 3),             // peluang anemia menurut model
             'score_threshold' => $threshold === null ? null : round($threshold, 4), // batas skrining
-            'research_only' => is_array($jobResult) ? (bool)($jobResult['research_only'] ?? true) : null,
+            // PPG: estimasi Hb dari model eksperimental, selalu research_only.
+            'research_only' => is_array($jobResult) ? (bool)($jobResult['research_only'] ?? true)
+                : ($r['method'] === 'ppg_band' && $r['est_hb'] !== null ? true : null),
             'image_id' => $r['image_id'] === null ? null : (int)$r['image_id'],
             'ppg_session_id' => $r['ppg_session_id'] === null ? null : (int)$r['ppg_session_id'],
             'inference_source' => $r['inference_source'],
             'model' => $model,                                     // model klasifikasi
             'seg_model' => $segModel,                              // model segmentasi (U-Net / YOLO); null untuk PPG
+            'ppg' => $ppg,                                         // ringkasan rekaman smartband; null untuk AI mata
             'matched_hb_result_id' => $r['matched_hb_result_id'] === null ? null : (int)$r['matched_hb_result_id'],
             'updated_at' => Time::iso($r['updated_at']),
             'deleted_at' => Time::iso($r['deleted_at']),

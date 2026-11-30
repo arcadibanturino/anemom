@@ -36,6 +36,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kelompok.anemom.data.smartband.BandMeasurement
+import com.kelompok.anemom.data.smartband.BandPhase
+import com.kelompok.anemom.data.smartband.BandProtocol
+import com.kelompok.anemom.data.smartband.BandStatus
 import com.kelompok.anemom.data.smartband.PpgQuality
 import com.kelompok.anemom.ui.AppViewModelProvider
 import com.kelompok.anemom.ui.components.AnemomCard
@@ -58,11 +62,13 @@ import kotlin.math.roundToInt
 
 /**
  * Smartband & PPG: dibuka dari tombol "Rekam sinyal PPG" di Koneksi Bluetooth.
- * Hitung mundur 10 detik, lalu gelombang PPG tampil selama rekaman, lalu kirim ke server.
+ * Firmware V11 (mode alat): smartband menunggu sinyal stabil, merekam 30 detik, cek akhir, lalu hasil
+ * + fitur dikirim ke server. Mode lama: hitung mundur 10 detik, rekam 30 detik di aplikasi.
  */
 @Composable
 fun PpgRecordScreen(
     onBack: () -> Unit,
+    onOpenResult: () -> Unit,
     onManageConnection: () -> Unit,
     viewModel: PpgRecordViewModel = viewModel(factory = AppViewModelProvider.Factory)
 ) {
@@ -123,20 +129,30 @@ fun PpgRecordScreen(
 
         Spacer(Modifier.height(14.dp))
         NoteCard(
-            "PPG merekam perubahan aliran darah di bawah kulit. Sinyal dianalisis di server; " +
-                "hasilnya estimasi skrining awal, bukan kadar Hb darah. " +
-                "Tetap diam dan pakai smartband dengan pas saat merekam."
+            if (state.deviceMode) {
+                "PPG merekam perubahan aliran darah di bawah kulit. Smartband mulai merekam 30 detik " +
+                    "setelah sinyal stabil. Hasilnya data skrining eksperimental, bukan kadar Hb darah. " +
+                    "Tetap diam dan pastikan sensor menempel pas."
+            } else {
+                "PPG merekam perubahan aliran darah di bawah kulit. Sinyal dianalisis di server; " +
+                    "hasilnya estimasi skrining awal, bukan kadar Hb darah. " +
+                    "Tetap diam dan pakai smartband dengan pas saat merekam."
+            }
         )
 
         Spacer(Modifier.height(16.dp))
         when (state.stage) {
-            PpgStage.PREPARING, PpgStage.RECORDING -> AnemomOutlinedButton(
+            PpgStage.PREPARING, PpgStage.WAITING_SIGNAL, PpgStage.RECORDING, PpgStage.FINAL_CHECK -> AnemomOutlinedButton(
                 text = "Batalkan rekaman",
                 onClick = onBack,
                 modifier = Modifier.fillMaxWidth()
             )
 
             PpgStage.DONE -> {
+                state.measurement?.let {
+                    MeasurementSummary(it)
+                    Spacer(Modifier.height(12.dp))
+                }
                 state.errorMessage?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = ErrorRed)
                     Spacer(Modifier.height(8.dp))
@@ -164,12 +180,33 @@ fun PpgRecordScreen(
             )
 
             PpgStage.UPLOADED -> {
-                // TODO(backend): saat analisis server siap, arahkan ke layar Hasil skrining
-                //  memakai state.recordingId.
+                state.estimatedHb?.let { hb ->
+                    AnemomCard(Modifier.fillMaxWidth(), containerColor = AmberBg) {
+                        Text("Estimasi Hb (eksperimental)", style = MaterialTheme.typography.labelMedium, color = AmberText)
+                        Text(
+                            text = "${String.format(java.util.Locale.forLanguageTag("id-ID"), "%.1f", hb)} g/dL",
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Maroon
+                        )
+                        Text(
+                            text = "Dihitung model penelitian dari data smartband dan belum tervalidasi. " +
+                                "Tidak dipakai untuk saran; pastikan dengan tes Hb darah.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AmberText
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
                 AnemomCard(Modifier.fillMaxWidth(), containerColor = GreenBg) {
                     Text(
                         text = if (state.isSimulated) {
                             "Rekaman terkirim (simulasi). Analisis PPG di server belum tersedia, jadi belum ada hasil."
+                        } else if (state.deviceMode && state.estimatedHb == null) {
+                            "Hasil smartband dan fiturnya terkirim ke server. Estimasi Hb belum tersedia " +
+                                "(layanan analisis sedang tidak aktif)."
+                        } else if (state.deviceMode) {
+                            "Hasil smartband dan fiturnya terkirim ke server."
                         } else {
                             "Rekaman terkirim. Hasil analisis akan muncul setelah diproses server."
                         },
@@ -179,11 +216,12 @@ fun PpgRecordScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 GradientButton(
-                    text = "Rekam ulang PPG",
-                    onClick = viewModel::start,
-                    modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Outlined.MonitorHeart
+                    text = "Lihat hasil skrining",
+                    onClick = onOpenResult,
+                    modifier = Modifier.fillMaxWidth()
                 )
+                Spacer(Modifier.height(8.dp))
+                AnemomOutlinedButton(text = "Rekam ulang PPG", onClick = viewModel::start)
             }
 
             PpgStage.ERROR -> GradientButton(
@@ -222,9 +260,10 @@ private fun PpgCard(state: PpgRecordUiState) {
                 .height(120.dp),
             contentAlignment = Alignment.Center
         ) {
-            when (state.stage) {
-                PpgStage.PREPARING -> Countdown(state.countdown)
-                PpgStage.ERROR -> Text(
+            when {
+                state.stage == PpgStage.PREPARING -> Countdown(state.countdown)
+                state.stage == PpgStage.WAITING_SIGNAL && state.wave.size < 2 -> WaitingHint(state.bandStatus)
+                state.stage == PpgStage.ERROR -> Text(
                     text = state.errorMessage ?: "Rekaman terhenti.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ErrorRed,
@@ -240,14 +279,25 @@ private fun PpgCard(state: PpgRecordUiState) {
 
         if (state.stage != PpgStage.PREPARING && state.stage != PpgStage.ERROR) {
             Spacer(Modifier.height(12.dp))
+            val band = state.bandStatus
             Row(Modifier.fillMaxWidth()) {
-                Stat(
-                    value = state.quality?.label ?: "-",
-                    label = "Kualitas sinyal",
-                    valueColor = qualityColor(state.quality),
-                    alignEnd = false,
-                    modifier = Modifier.weight(1f)
-                )
+                if (state.deviceMode && band != null) {
+                    Stat(
+                        value = "${band.sqi}%",
+                        label = "Kualitas sinyal (SQI)",
+                        valueColor = sqiColor(band.sqi),
+                        alignEnd = false,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    Stat(
+                        value = state.quality?.label ?: "-",
+                        label = "Kualitas sinyal",
+                        valueColor = qualityColor(state.quality),
+                        alignEnd = false,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 Stat(
                     value = "${state.recordedSeconds} detik",
                     label = "Durasi rekaman",
@@ -258,12 +308,31 @@ private fun PpgCard(state: PpgRecordUiState) {
             }
         }
 
+        if (state.deviceMode) {
+            state.bandStatus?.let { band ->
+                if (state.stage != PpgStage.ERROR && (band.heartRate != null || band.spo2 != null)) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = listOfNotNull(
+                            band.heartRate?.let { "Denyut ${it.roundToInt()} bpm" },
+                            band.spo2?.let { "SpO2 ±${it.roundToInt()}% (perkiraan)" }
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MutedText
+                    )
+                }
+            }
+        }
+
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = when (state.stage) {
                     PpgStage.PREPARING -> "Bersiap merekam"
+                    PpgStage.WAITING_SIGNAL -> waitingText(state.bandStatus)
                     PpgStage.RECORDING -> "Merekam..."
+                    PpgStage.FINAL_CHECK ->
+                        "Pemeriksaan akhir ${state.bandStatus?.finalStable ?: 0}/${BandProtocol.FINAL_STABLE_REQUIRED}"
                     PpgStage.ERROR -> "Rekaman terhenti"
                     else -> "Rekaman selesai"
                 },
@@ -296,7 +365,9 @@ private fun PpgCard(state: PpgRecordUiState) {
 private fun StageChip(stage: PpgStage) {
     when (stage) {
         PpgStage.PREPARING -> AnemomChip("Bersiap", containerColor = AmberBg, contentColor = AmberText)
+        PpgStage.WAITING_SIGNAL -> AnemomChip("Menunggu sinyal", containerColor = AmberBg, contentColor = AmberText)
         PpgStage.RECORDING -> AnemomChip("Merekam", containerColor = Pink100, contentColor = Pink500)
+        PpgStage.FINAL_CHECK -> AnemomChip("Cek akhir", containerColor = AmberBg, contentColor = AmberText)
         PpgStage.DONE, PpgStage.UPLOADING -> AnemomChip("Selesai", containerColor = GreenBg, contentColor = GreenText)
         PpgStage.UPLOADED -> AnemomChip("Terkirim", containerColor = GreenBg, contentColor = GreenText)
         PpgStage.ERROR -> AnemomChip("Terhenti", containerColor = RedBg, contentColor = ErrorRed)
@@ -337,6 +408,84 @@ private fun Stat(
         Text(value, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = valueColor)
         Text(label, style = MaterialTheme.typography.bodySmall, color = MutedText)
     }
+}
+
+private fun waitingText(status: BandStatus?): String = when {
+    status == null || status.phase == BandPhase.NO_FINGER -> "Menunggu sensor menempel"
+    else -> "Menunggu sinyal stabil ${status.preStable}/${BandProtocol.PRE_STABLE_REQUIRED}"
+}
+
+/** Mode alat sebelum gelombang tampil: petunjuk memakai sensor. */
+@Composable
+private fun WaitingHint(status: BandStatus?) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = waitingText(status),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = Maroon,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Letakkan jari atau pergelangan tangan pas di sensor, duduk tenang, dan jangan bergerak. " +
+                "Rekaman 30 detik mulai otomatis saat sinyal stabil.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MutedText,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+/** Ringkasan hasil smartband sebelum dikirim. Semua nilai dari smartband, belum diolah server. */
+@Composable
+private fun MeasurementSummary(m: BandMeasurement) {
+    AnemomCard(Modifier.fillMaxWidth()) {
+        Text(
+            text = "Hasil smartband",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = Maroon
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth()) {
+            Stat(
+                value = m.heartRate?.let { "${it.roundToInt()}" } ?: "-",
+                label = "Denyut (bpm)",
+                valueColor = Maroon,
+                alignEnd = false,
+                modifier = Modifier.weight(1f)
+            )
+            Stat(
+                value = m.spo2?.let { "${it.roundToInt()}%" } ?: "-",
+                label = "SpO2 (perkiraan)",
+                valueColor = Maroon,
+                alignEnd = true,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = listOfNotNull(
+                m.sqi?.let { "Kualitas sinyal ${it.roundToInt()}%" },
+                m.qualityValidRatio?.let { "data layak ${(it * 100).roundToInt()}%" },
+                "${m.features.size} fitur"
+            ).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MutedText
+        )
+        Text(
+            text = "SpO2 dihitung dengan rumus empiris, belum tervalidasi klinis. Estimasi Hb belum tersedia.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MutedText
+        )
+    }
+}
+
+private fun sqiColor(sqi: Int) = when {
+    sqi >= 60 -> GreenText
+    sqi >= 40 -> AmberText
+    else -> ErrorRed
 }
 
 private fun qualityColor(quality: PpgQuality?) = when (quality) {

@@ -19,7 +19,24 @@ data class ScreeningDto(
     val score: Double? = null,
     /** Batas skrining: score >= batas -> label `anemia`. */
     @SerializedName("score_threshold") val scoreThreshold: Double? = null,
-    @SerializedName("inference_source") val inferenceSource: String? = null
+    @SerializedName("inference_source") val inferenceSource: String? = null,
+    /** true = hasil model penelitian/eksperimental (PPG: estimasi Hb dari dataset dosen). */
+    @SerializedName("research_only") val researchOnly: Boolean? = null,
+    /** Ringkasan rekaman smartband; null untuk AI Scan Mata. */
+    val ppg: PpgSummaryDto? = null
+)
+
+data class PpgSummaryDto(
+    @SerializedName("duration_s") val durationSeconds: Int? = null,
+    @SerializedName("sample_rate_hz") val sampleRateHz: Int? = null,
+    @SerializedName("hr_bpm") val heartRate: Int? = null,
+    @SerializedName("spo2_pct") val spo2: Double? = null,
+    /** `buruk` | `cukup` | `baik` */
+    @SerializedName("signal_quality") val signalQuality: String? = null,
+    /** Bagian rekaman yang lolos quality gate smartband (0..1). */
+    @SerializedName("quality_score") val qualityScore: Double? = null,
+    /** Signal Quality Index akhir dari smartband (0..100). */
+    val sqi: Double? = null
 )
 
 /**
@@ -56,6 +73,7 @@ data class PpgRequest(
     /** `buruk` | `cukup` | `baik` */
     @SerializedName("signal_quality") val signalQuality: String? = null,
     @SerializedName("quality_score") val qualityScore: Float? = null,
-    val features: Map<String, Float>? = null,
+    /** Fitur dari smartband (firmware V11: 67 fitur dataset dosen + info rekaman). */
+    val features: Map<String, Double>? = null,
     val result: PpgResultDto? = null
 )

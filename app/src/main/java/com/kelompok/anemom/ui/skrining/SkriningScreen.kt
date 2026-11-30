@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kelompok.anemom.ui.components.AnemomChip
+import com.kelompok.anemom.ui.components.AnemomOutlinedButton
 import com.kelompok.anemom.ui.components.NoteCard
 import com.kelompok.anemom.ui.theme.CardBorder
 import com.kelompok.anemom.ui.theme.Maroon
@@ -55,7 +56,8 @@ fun SkriningScreen(
     onBack: () -> Unit,
     onAiScan: () -> Unit,
     onSmartband: () -> Unit,
-    onInputHb: () -> Unit
+    onInputHb: () -> Unit,
+    onResult: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -110,6 +112,9 @@ fun SkriningScreen(
             tag = "Hasil tes darah terukur",
             onClick = onInputHb
         )
+
+        Spacer(Modifier.height(16.dp))
+        AnemomOutlinedButton(text = "Lihat hasil skrining", onClick = onResult)
 
         Spacer(Modifier.height(16.dp))
         NoteCard("Skor AI dan sinyal PPG bukan kadar Hb darah dan tidak dapat menegakkan diagnosis anemia.")

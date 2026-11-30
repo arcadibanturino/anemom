@@ -6,6 +6,7 @@ Endpoint:
   GET  /health        status model
   POST /segment/eye   multipart `image`, [`segmenter`]  -> luas mask + kualitas (tahap 1 saja)
   POST /predict/eye   multipart `image`, [`segmenter`]  -> label anemia (tahap 1 + 2)
+  POST /predict/ppg   JSON {"features": {...}}           -> estimasi Hb dari fitur PPG (eksperimental)
 
 `segmenter` = "unet" / "yolo"; kosong = DEFAULT_SEGMENTER. Kontrak respons /predict/eye tetap
 {label, confidence, est_hb, model_version} seperti di docs/API.md, ditambah info model segmentasi.
@@ -24,6 +25,7 @@ from starlette.routing import Route
 
 from anemom_ml import config, features, segmenters
 from anemom_ml.classifier import ColorClassifier
+from anemom_ml.ppg import PpgHbModel
 
 MAX_PIXELS = 4000 * 4000
 
@@ -33,6 +35,12 @@ try:
     _cls_status = "ok"
 except Exception as e:  # noqa: BLE001 - dilaporkan di /health
     _classifier, _cls_status = None, f"{type(e).__name__}: {e}"
+
+try:
+    _ppg: PpgHbModel | None = PpgHbModel(config.PPG_MODEL)
+    _ppg_status = "ok"
+except Exception as e:  # noqa: BLE001 - dilaporkan di /health
+    _ppg, _ppg_status = None, f"{type(e).__name__}: {e}"
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
@@ -94,6 +102,9 @@ async def health(_: Request) -> JSONResponse:
             "model_version": _classifier.db_version, "research_only": _classifier.research_only,
             "sklearn_warning": _classifier.version_warning},
         "features": feat,
+        "ppg": _ppg_status if _ppg is None else {
+            "model_name": _ppg.name, "model_version": _ppg.version,
+            "features": len(_ppg.features), "research_only": _ppg.research_only},
     })
 
 
@@ -153,8 +164,33 @@ async def predict_eye(request: Request) -> JSONResponse:
     })
 
 
+async def predict_ppg(request: Request) -> JSONResponse:
+    if _ppg is None:
+        return _error(503, "ppg_model_not_ready", f"Model PPG gagal dimuat: {_ppg_status}")
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        return _error(400, "invalid_json", "Body harus JSON.")
+    feats = body.get("features") if isinstance(body, dict) else None
+    if not isinstance(feats, dict) or not feats:
+        return _error(400, "features_required", "Field `features` (objek) wajib diisi.")
+    est = _ppg.predict(feats)
+    if len(est.missing) > len(_ppg.features) // 2:
+        return _error(422, "too_few_features",
+                      f"Hanya {len(_ppg.features) - len(est.missing)} dari {len(_ppg.features)} fitur model yang dikirim.")
+    return JSONResponse({
+        "est_hb": est.est_hb,
+        "model_name": _ppg.name,
+        "model_version": _ppg.version,
+        "research_only": _ppg.research_only,
+        "missing_features": est.missing,
+        "out_of_range_features": est.out_of_range,
+    })
+
+
 app = Starlette(routes=[
     Route("/health", health, methods=["GET"]),
     Route("/segment/eye", segment_eye, methods=["POST"]),
     Route("/predict/eye", predict_eye, methods=["POST"]),
+    Route("/predict/ppg", predict_ppg, methods=["POST"]),
 ])

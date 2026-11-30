@@ -22,3 +22,6 @@ CLASSIFIER_CANDIDATE = os.environ.get("CLASSIFIER_CANDIDATE", "RF_legacy27")
 # Pemeriksaan kualitas mask: SAMA dengan MaskQuality.kt di Android.
 MIN_MASK_AREA = float(os.environ.get("MIN_MASK_AREA", "0.03"))
 MAX_MASK_AREA = float(os.environ.get("MAX_MASK_AREA", "0.60"))
+
+# Estimasi Hb dari fitur PPG smartband (JSON, lihat anemom_ml/ppg.py).
+PPG_MODEL = Path(os.environ.get("PPG_MODEL", MODELS / "ppg/ppg_hb_ridge.json"))

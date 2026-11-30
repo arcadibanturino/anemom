@@ -216,6 +216,40 @@ final class Inference
     }
 }
 
+/**
+ * Estimasi Hb dari fitur PPG smartband (ml-service, model eksperimental dari dataset dosen).
+ * Kontrak: POST {INFERENCE_URL}/predict/ppg  JSON {"features": {...}}
+ *   -> 200 {"est_hb": number, "model_name": "...", "model_version": "...", "research_only": true, ...}
+ * Gagal apa pun dikembalikan sebagai null: data PPG tetap disimpan tanpa estimasi.
+ */
+final class PpgInference
+{
+    public static function predict(array $features): ?array
+    {
+        if (!Inference::configured() || $features === []) {
+            return null;
+        }
+        $ch = curl_init(rtrim((string)Env::get('INFERENCE_URL'), '/') . '/predict/ppg');
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode(['features' => $features]),
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_TIMEOUT => 5,
+        ]);
+        $out = curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        $j = is_string($out) ? json_decode($out, true) : null;
+        if ($code !== 200 || !is_array($j) || !is_numeric($j['est_hb'] ?? null)) {
+            error_log("PPG inference gagal (HTTP $code)");
+            return null;
+        }
+        return $j;
+    }
+}
+
 final class Router
 {
     private array $routes = [];

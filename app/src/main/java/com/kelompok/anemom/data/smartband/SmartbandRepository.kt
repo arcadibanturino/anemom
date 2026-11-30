@@ -2,6 +2,7 @@ package com.kelompok.anemom.data.smartband
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 /** Smartband Anemom yang terlihat oleh aplikasi (hasil pindai atau yang sedang tersambung). */
 data class SmartbandInfo(
@@ -113,4 +114,17 @@ interface SmartbandRepository {
      *  seperti alur /predict/eye.
      */
     suspend fun uploadRecording(recording: PpgRecording): Result<String>
+
+    /**
+     * true bila smartband mengukur sendiri (firmware V11, algoritma riset dosen): smartband menunggu
+     * sinyal stabil, merekam 30 detik, lalu mengirim satu hasil berisi fitur. Aplikasi hanya
+     * menampilkan [bandStatus] dan meneruskan [measurements] ke server. Diketahui setelah tersambung.
+     */
+    val measuresOnDevice: Boolean get() = false
+
+    /** Status smartband selama [streamPpg] dikumpulkan (hanya bila [measuresOnDevice]). */
+    val bandStatus: Flow<BandStatus> get() = emptyFlow()
+
+    /** Hasil pengukuran dari smartband selama [streamPpg] dikumpulkan (hanya bila [measuresOnDevice]). */
+    val measurements: Flow<BandMeasurement> get() = emptyFlow()
 }

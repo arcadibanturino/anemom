@@ -3,11 +3,12 @@
 Proses Python terpisah di VPS, hanya mendengarkan `127.0.0.1:8001`. Dipanggil API PHP (`INFERENCE_URL`), bukan oleh aplikasi.
 
 ```
-app.py                       endpoint /health, /segment/eye, /predict/eye        (BERSAMA)
+app.py                       endpoint /health, /segment/eye, /predict/eye, /predict/ppg (BERSAMA)
 anemom_ml/config.py          pengaturan lewat environment                         (BERSAMA)
 anemom_ml/segmenters/base.py kontrak segmenter (mask 256 x 256)                   (BERSAMA)
 anemom_ml/features.py        fitur warna G1 (tahap 2)                             (BERSAMA, belum diisi)
 anemom_ml/classifier.py      RF / LR dari bundle joblib                           (BERSAMA)
+anemom_ml/ppg.py             estimasi Hb dari fitur PPG smartband (model JSON)    (BERSAMA)
 anemom_ml/segmenters/unet.py U-Net (.tflite yang sama dengan di HP)               (tim U-Net)
 anemom_ml/segmenters/yolo.py YOLOv8-seg                                           (tim YOLO, belum dibuat)
 tools/compare_segmenters.py  Dice/IoU/waktu tiap segmenter pada data uji yang sama
@@ -44,6 +45,14 @@ curl -s -F image=@foto_mata.jpg localhost:8001/predict/eye
 - Setelah menyalin berkas ke VPS: `sudo chmod -R a+rX /opt/anemom/ml-service` (layanan berjalan sebagai user
   `anemom-ml`; berkas yang tidak bisa dibaca membuat layanan gagal start).
 - Unit systemd: `deploy/anemom-ml.service`.
+
+## Estimasi Hb dari smartband (PPG)
+
+`POST /predict/ppg` JSON `{"features": {...}}` (67 fitur firmware V11) -> `{"est_hb", "model_name", "model_version", "research_only": true, "missing_features", ...}`.
+Dipanggil server saat aplikasi mengirim `POST screenings/ppg`. Model: `models/ppg/ppg_hb_ridge.json` (Ridge dari dataset dosen,
+110 pengukuran; JSON, bukan pickle, jadi tidak bergantung versi scikit-learn). **Eksperimental:** MAE CV 1,86 g/dL,
+sama dengan menebak rata-rata (1,82); estimasi selalu sekitar 13 g/dL. Tidak dipakai untuk saran.
+Ganti model: taruh JSON baru dengan format sama, atur `PPG_MODEL`, restart layanan.
 
 ## Membandingkan U-Net dan YOLO
 

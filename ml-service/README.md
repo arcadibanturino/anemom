@@ -7,11 +7,12 @@ app.py                       endpoint /health, /segment/eye, /predict/eye, /pred
 anemom_ml/config.py          pengaturan lewat environment                         (BERSAMA)
 anemom_ml/segmenters/base.py kontrak segmenter (mask 256 x 256)                   (BERSAMA)
 anemom_ml/features.py        fitur warna G1 (tahap 2)                             (BERSAMA, belum diisi)
-anemom_ml/classifier.py      RF / LR dari bundle joblib                           (BERSAMA)
+anemom_ml/classifier.py      klasifikasi + estimasi Hb dari bundle joblib         (BERSAMA)
 anemom_ml/ppg.py             estimasi Hb dari fitur PPG smartband (model JSON)    (BERSAMA)
 anemom_ml/segmenters/unet.py U-Net (.tflite yang sama dengan di HP)               (tim U-Net)
 anemom_ml/segmenters/yolo.py YOLOv8-seg                                           (tim YOLO, belum dibuat)
 tools/compare_segmenters.py  Dice/IoU/waktu tiap segmenter pada data uji yang sama
+tools/train_eye_v2.py        latih ulang model mata v2 dari dataset Eyes-defy-anemia
 models/                      berkas model (dataset TIDAK disimpan di repo)
 ```
 
@@ -29,8 +30,10 @@ curl -s -F image=@foto_mata.jpg localhost:8001/predict/eye
 |---|---|---|
 | `ENABLED_SEGMENTERS` | `unet` | Dimuat saat start, mis. `unet,yolo` |
 | `DEFAULT_SEGMENTER` | `unet` | Dipakai bila permintaan tidak mengirim `segmenter` |
-| `CLASSIFIER_CANDIDATE` | `RF_legacy27` | Atau `LR_robust_extended` |
-| `UNET_MODEL`, `YOLO_MODEL`, `CLASSIFIER_BUNDLE` | folder `models/` | Jalur berkas model |
+| `CLASSIFIER_BUNDLE` | `models/classifier/eye_v2_RESEARCH_ONLY.joblib` | Model lama: `models/classifier/g2_two_candidates_RESEARCH_ONLY.joblib` |
+| `CLASSIFIER_CANDIDATE` | `RF_unet_balanced` | Bundle lama: `RF_legacy27` atau `LR_robust_extended` |
+| `HB_REGRESSOR` | `RF_hb_unet` | Estimasi Hb dari warna; kosongkan untuk bundle lama (est_hb null) |
+| `UNET_MODEL`, `YOLO_MODEL` | folder `models/` | Jalur berkas model |
 | `MIN_MASK_AREA`, `MAX_MASK_AREA` | `0.03`, `0.60` | Harus sama dengan `MaskQuality.kt` |
 
 ## Status saat ini
@@ -38,7 +41,14 @@ curl -s -F image=@foto_mata.jpg localhost:8001/predict/eye
 - `/segment/eye` dan `/predict/eye` berjalan di VPS (diuji 25 Nov 2026).
 - Fitur warna: `anemom_ml/g1_feature_extraction.py` disalin APA ADANYA dari tim AI (`Anemom_G1_Untuk_Backend.zip`);
   `features.py` hanya pembungkus (resize `cv2.INTER_AREA`, komponen mask terbesar, minimal 80 piksel).
-- Klasifikasi: `RF_legacy27` (sesuai `models/classifier/g1_backend_config.json`), ambang skrining 0,2848.
+- **Model mata v2 (30 Nov 2026, bawaan):** `eye_v2_RESEARCH_ONLY.joblib` dari `tools/train_eye_v2.py`.
+  Fitur dari mask U-Net (sama dengan saat dipakai), bobot seimbang per negara (data latih India 75% anemia,
+  Italia 17%: model g2 belajar jalan pintas "foto India = anemia"), ambang Youden dari CV latih 0,4279.
+  Uji 33 subjek Jalur D lewat `/predict/eye`: sensitivitas 11/13, spesifisitas 16/20, AUC 0,86
+  (g2: 10/13, 12/20, AUC 0,82; India spesifisitas 0/7 -> 3/7).
+  **Estimasi Hb** (`est_hb`, RandomForestRegressor): MAE uji 1,27 g/dL (menebak rata-rata 2,08), r = 0,70;
+  cenderung ke tengah (rentang 9,7-15,5), anemia berat bisa diremehkan. Label/saran tetap dari klasifikasi.
+- Model lama `RF_legacy27` (g2, ambang 0,2848) tetap ada; cara kembali ada di `deploy/anemom-ml.service`.
 - **scikit-learn harus 1.6.1** (versi saat bundle joblib dibuat). `/health` menampilkan `sklearn_warning` bila beda.
 - Model `research_only`, label dewasa (F Hb<12, M Hb<13), dilatih dari foto beralat bantu. Hasil adalah skor
   skrining, bukan diagnosis. Foto berbeda dari mata yang sama bisa memberi skor berbeda (10% vs 37% pada uji).

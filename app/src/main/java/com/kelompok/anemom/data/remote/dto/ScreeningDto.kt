@@ -13,6 +13,8 @@ data class ScreeningDto(
     /** `anemia` | `non_anemia` */
     val label: String? = null,
     @SerializedName("est_hb") val estHb: Double? = null,
+    /** AI mata: galat rata-rata model estimasi Hb pada data uji (g/dL), mis. 1,3 -> tampil "±1,3". */
+    @SerializedName("est_hb_error") val estHbError: Double? = null,
     val risk: String? = null,
     val confidence: Double? = null,
     /** Peluang anemia menurut model (0..1). */

@@ -77,6 +77,8 @@ import com.kelompok.anemom.ui.components.AnemomOutlinedButton
 import com.kelompok.anemom.ui.components.AnemomScreen
 import com.kelompok.anemom.ui.components.GradientButton
 import com.kelompok.anemom.ui.components.NoteCard
+import com.kelompok.anemom.ui.riwayat.hbErrorText
+import com.kelompok.anemom.ui.riwayat.hbText
 import com.kelompok.anemom.ui.skrining.scan.AiScanViewModel
 import com.kelompok.anemom.ui.skrining.scan.GuideBox
 import com.kelompok.anemom.ui.skrining.scan.ScanStep
@@ -694,6 +696,17 @@ private fun SentStep(screening: Screening, onScanAgain: () -> Unit, onInputHb: (
                         Spacer(Modifier.height(6.dp))
                         ScoreBar(score = score, threshold = threshold)
                     }
+                }
+                screening.estHb?.let { est ->
+                    Spacer(Modifier.height(12.dp))
+                    Text("Perkiraan Hb dari foto", style = MaterialTheme.typography.labelMedium, color = MutedText)
+                    Text("${hbText(est)} g/dL", style = MaterialTheme.typography.titleLarge, color = Maroon)
+                    Text(
+                        "Dihitung dari warna konjungtiva, bukan kadar Hb darah." +
+                            (hbErrorText(screening.estHbError)?.let { " Pada data uji, perkiraan meleset rata-rata $it." } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MutedText
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(

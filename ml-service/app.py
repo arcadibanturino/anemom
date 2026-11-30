@@ -10,6 +10,7 @@ Endpoint:
 
 `segmenter` = "unet" / "yolo"; kosong = DEFAULT_SEGMENTER. Kontrak respons /predict/eye tetap
 {label, confidence, est_hb, model_version} seperti di docs/API.md, ditambah info model segmentasi.
+`est_hb` diisi model regresi warna (HB_REGRESSOR) bila ada di bundle; label tetap dari klasifikasi.
 """
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from anemom_ml import config, features, segmenters
-from anemom_ml.classifier import ColorClassifier
+from anemom_ml.classifier import ColorClassifier, HbRegressor
 from anemom_ml.ppg import PpgHbModel
 
 MAX_PIXELS = 4000 * 4000
@@ -35,6 +36,15 @@ try:
     _cls_status = "ok"
 except Exception as e:  # noqa: BLE001 - dilaporkan di /health
     _classifier, _cls_status = None, f"{type(e).__name__}: {e}"
+
+_hb: HbRegressor | None = None
+_hb_status = "nonaktif (HB_REGRESSOR kosong)"
+if config.HB_REGRESSOR:
+    try:
+        _hb = HbRegressor(config.CLASSIFIER_BUNDLE, config.HB_REGRESSOR)
+        _hb_status = "ok"
+    except Exception as e:  # noqa: BLE001 - dilaporkan di /health; klasifikasi tetap jalan
+        _hb_status = f"{type(e).__name__}: {e}"
 
 try:
     _ppg: PpgHbModel | None = PpgHbModel(config.PPG_MODEL)
@@ -101,6 +111,9 @@ async def health(_: Request) -> JSONResponse:
             "candidate": _classifier.candidate, "model_name": _classifier.db_name,
             "model_version": _classifier.db_version, "research_only": _classifier.research_only,
             "sklearn_warning": _classifier.version_warning},
+        "hb_regressor": _hb_status if _hb is None else {
+            "name": _hb.name, "model_name": _hb.db_name, "model_version": _hb.db_version,
+            "test_mae": _hb.mae, "sklearn_warning": _hb.version_warning},
         "features": feat,
         "ppg": _ppg_status if _ppg is None else {
             "model_name": _ppg.name, "model_version": _ppg.version,
@@ -149,10 +162,20 @@ async def predict_eye(request: Request) -> JSONResponse:
     except Exception as e:  # noqa: BLE001 - mis. versi scikit-learn tidak cocok
         hint = f" {_classifier.version_warning}" if _classifier.version_warning else ""
         return _error(500, "inference_failed", f"Klasifikasi gagal: {type(e).__name__}.{hint}")
+    est_hb = None
+    if _hb is not None:
+        try:
+            est_hb = _hb.predict(feats)
+        except Exception:  # noqa: BLE001 - estimasi Hb opsional; label tetap dikirim
+            est_hb = None
     return JSONResponse({
         "label": pred.label,
         "confidence": pred.confidence,
-        "est_hb": None,                          # model sekarang hanya klasifikasi
+        # Perkiraan Hb dari warna konjungtiva (model penelitian). Label/saran tetap dari klasifikasi.
+        "est_hb": est_hb,
+        "hb_model_name": _hb.db_name if est_hb is not None else None,
+        "hb_model_version": _hb.db_version if est_hb is not None else None,
+        "hb_mae": _hb.mae if est_hb is not None else None,  # galat rata-rata pada data uji (g/dL)
         "model_version": _classifier.db_version,  # versi model KLASIFIKASI (kontrak lama)
         "model_name": _classifier.db_name,
         **seg_info,

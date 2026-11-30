@@ -118,11 +118,12 @@ Model segmentasi bisa ditukar (U-Net sekarang, YOLOv8 untuk perbandingan); kontr
 
 `POST http://127.0.0.1:8001/predict/eye`, multipart field `image` dan `[segmenter]` (diteruskan dari permintaan aplikasi). Respons 200:
 ```json
-{"label": "anemia", "confidence": 0.91, "est_hb": null, "model_version": "g2-rf27", "model_name": "conjunctiva-color-rf",
+{"label": "anemia", "confidence": 0.62, "est_hb": 10.8, "model_version": "eye-v2-rf27", "model_name": "conjunctiva-color-rf",
+ "hb_model_name": "conjunctiva-hb-rf", "hb_model_version": "eye-v2-hb27", "hb_mae": 1.272,
  "segmenter": "unet", "seg_model_name": "conjunctiva-unet-server", "seg_model_version": "2026.11.18",
- "mask_area": 0.12, "quality": "ok", "p_anemia": 0.91, "threshold": 0.2848, "research_only": true}
+ "mask_area": 0.05, "quality": "ok", "p_anemia": 0.62, "threshold": 0.4279, "research_only": true}
 ```
-`label` = `anemia` / `non_anemia`; `est_hb` `null` karena model sekarang hanya klasifikasi. `model_name`/`model_version` (klasifikasi) dan `seg_model_name`/`seg_model_version` (segmentasi) dicocokkan ke `ai_models (name, version)` untuk mengisi `screenings.model_id` dan `screenings.seg_model_id`.
+`label` = `anemia` / `non_anemia` (dasar saran). `est_hb` = perkiraan Hb dari warna konjungtiva (model penelitian, galat rata-rata `hb_mae` g/dL pada data uji); `null` bila ml-service memakai bundle lama g2. Karena `research_only`, server menyimpan `est_hb` tanpa mengisi `risk`; `GET /screenings` mengembalikan `est_hb_error` (= `hb_mae`, dibulatkan). `model_name`/`model_version` (klasifikasi) dan `seg_model_name`/`seg_model_version` (segmentasi) dicocokkan ke `ai_models (name, version)` untuk mengisi `screenings.model_id` dan `screenings.seg_model_id`.
 
 Galat (`{"error": {"code", "message", "details"}}`): 422 `poor_quality` (konjungtiva tidak terlihat; `details.mask_area`), 400 `unknown_segmenter`, 503 `segmenter_disabled` / `features_not_ready` / `classifier_not_ready`, 415 `unsupported_media`, 500 `inference_failed`. Untuk `poor_quality`, API sebaiknya mengembalikan 422 ke aplikasi agar ibu memotret ulang (bukan menandai job `failed` lalu mencoba ulang).
 

@@ -10,7 +10,14 @@ WorkingDirectory=/opt/anemom/ml-service
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=ENABLED_SEGMENTERS=unet
 Environment=DEFAULT_SEGMENTER=unet
-Environment=CLASSIFIER_CANDIDATE=RF_legacy27
+# Model mata v2: klasifikasi RF_unet_balanced + estimasi Hb RF_hb_unet (bundle eye_v2_RESEARCH_ONLY.joblib).
+# Kembali ke model lama: ganti tiga baris di bawah menjadi
+#   CLASSIFIER_BUNDLE=models/classifier/g2_two_candidates_RESEARCH_ONLY.joblib
+#   CLASSIFIER_CANDIDATE=RF_legacy27
+#   HB_REGRESSOR=
+Environment=CLASSIFIER_BUNDLE=models/classifier/eye_v2_RESEARCH_ONLY.joblib
+Environment=CLASSIFIER_CANDIDATE=RF_unet_balanced
+Environment=HB_REGRESSOR=RF_hb_unet
 # Hanya localhost: dipanggil API PHP lewat INFERENCE_URL=http://127.0.0.1:8001
 ExecStart=/opt/anemom/ml-service/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8001 --workers 1
 Restart=on-failure

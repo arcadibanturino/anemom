@@ -65,7 +65,7 @@ fun HistoryItem.toDetail(): HistoryDetail = when (this) {
         val anemia = s.label == "anemia"
         HistoryDetail(
             item = this,
-            headline = if (isPpg) "Rekaman PPG" else "Skor AI Scan Mata",
+            headline = if (isPpg) "Rekaman PPG" else "Hasil AI Scan Mata",
             badge = if (isPpg) "Smartband" else "AI · penelitian",
             value = mainValue(),
             unit = null,
@@ -73,12 +73,15 @@ fun HistoryItem.toDetail(): HistoryDetail = when (this) {
             chipNote = if (isPpg) {
                 "Estimasi dari model penelitian yang belum tervalidasi; bukan kadar Hb darah dan bukan diagnosis."
             } else {
-                "Hasil skrining awal; bukan kadar Hb darah dan bukan diagnosis."
+                "Hasil skrining awal. Perkiraan Hb dari foto bukan kadar Hb darah dan bukan diagnosis."
             },
             rows = listOfNotNull(
                 "Tanggal dan waktu" to at.format(longDateTime),
                 "Metode pemeriksaan" to if (isPpg) "Sinyal optik PPG dari smartband" else "Foto konjungtiva mata (U-Net + model warna)",
+                // Bila angka utama sudah estimasi Hb, skor AI tetap ditampilkan di sini.
+                if (!isPpg && s.estHb != null) s.score?.let { "Skor AI" to "${(it * 100).toInt()}/100" } else null,
                 s.scoreThreshold?.let { "Batas skrining" to "${(it * 100).toInt()}/100" },
+                if (!isPpg) hbErrorText(s.estHbError)?.let { "Ketepatan perkiraan Hb" to "$it (rata-rata data uji)" } else null,
                 s.ppg?.heartRate?.let { "Denyut" to "$it bpm" },
                 s.ppg?.spo2?.let { "SpO2 (perkiraan)" to "±${it.toInt()}%" },
                 s.ppg?.sqi?.let { "Kualitas sinyal (SQI)" to "${it.toInt()}%" },
@@ -99,7 +102,9 @@ fun HistoryItem.toDetail(): HistoryDetail = when (this) {
                 "Sinyal PPG adalah sinyal optik. Estimasi Hb dihitung model dari dataset penelitian dosen " +
                     "(110 pengukuran) yang ketepatannya belum lebih baik daripada rata-rata, jadi tidak dipakai untuk saran."
             } else {
-                "Skor AI adalah peluang menurut model penelitian, bukan kadar Hb darah. Hasil dapat berbeda antar foto."
+                "Skor AI adalah peluang menurut model penelitian. Perkiraan Hb dihitung dari warna konjungtiva " +
+                    "(model dilatih pada orang dewasa India dan Italia), bisa berbeda antar foto dan cahaya, dan " +
+                    "anemia berat bisa diremehkan. Saran mengikuti skor AI atau Hb lab, bukan angka perkiraan ini."
             }
         )
     }

@@ -300,7 +300,10 @@ final class ScreeningController
         try {
             $segmenter = array_search($job['seg_runtime'], self::SEG_SERVER_RUNTIME, true);
             $r = Inference::predictEye(Storage::abs($job['file_path']), $job['mime_type'], $segmenter === false ? null : $segmenter);
-            $estHb = isset($r['est_hb']) && is_numeric($r['est_hb']) ? round((float)$r['est_hb'], 1) : null;
+            $estHb = isset($r['est_hb']) && is_numeric($r['est_hb']) ? round(max(3.0, min(20.0, (float)$r['est_hb'])), 1) : null;
+            // Estimasi Hb dari model penelitian (research_only) tidak dijadikan kategori risiko: saran tetap
+            // dari `label` klasifikasi, supaya kartu tidak menampilkan dua penilaian yang bisa bertentangan.
+            $risk = $estHb === null || ($r['research_only'] ?? true) ? null : Domain::classify($estHb);
             Db::run(
                 "UPDATE inference_jobs SET status = 'done', result = ?, latency_ms = ?, finished_at = UTC_TIMESTAMP(), error_message = NULL WHERE id = ?",
                 [json_encode($r), (int)((microtime(true) - $t0) * 1000), $jobId]
@@ -312,7 +315,7 @@ final class ScreeningController
                 'UPDATE screenings SET label = ?, confidence = ?, est_hb = ?, risk = ?, model_id = COALESCE(?, model_id),
                         seg_model_id = COALESCE(?, seg_model_id) WHERE inference_job_id = ?',
                 [in_array($r['label'], ['anemia', 'non_anemia'], true) ? $r['label'] : null, round((float)$r['confidence'], 3), $estHb,
-                 $estHb === null ? null : Domain::classify($estHb), $clsId, $segId, $jobId]
+                 $risk, $clsId, $segId, $jobId]
             );
             return true;
         } catch (InferenceRejected $e) {
@@ -426,6 +429,9 @@ final class ScreeningController
             'pregnancy_week' => $r['pregnancy_week'] === null ? null : (int)$r['pregnancy_week'],
             'label' => $r['label'],
             'est_hb' => $r['est_hb'] === null ? null : (float)$r['est_hb'],
+            // AI mata: galat rata-rata model estimasi Hb pada data uji (g/dL), ditampilkan sebagai "±x".
+            'est_hb_error' => is_array($jobResult) && is_numeric($jobResult['hb_mae'] ?? null)
+                ? round((float)$jobResult['hb_mae'], 1) : null,
             'risk' => $r['risk'],
             'risk_label' => Domain::riskLabel($r['risk']),
             'confidence' => $r['confidence'] === null ? null : (float)$r['confidence'],

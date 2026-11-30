@@ -36,6 +36,7 @@ import com.kelompok.anemom.ui.components.AnemomOutlinedButton
 import com.kelompok.anemom.ui.components.AnemomScreen
 import com.kelompok.anemom.ui.components.NoteCard
 import com.kelompok.anemom.ui.components.RiskChip
+import com.kelompok.anemom.ui.riwayat.hbErrorText
 import com.kelompok.anemom.ui.riwayat.hbText
 import com.kelompok.anemom.ui.riwayat.indonesian
 import com.kelompok.anemom.ui.theme.AmberBg
@@ -213,10 +214,16 @@ private fun EyeCard(eye: Screening?, onAiScan: () -> Unit) {
             containerColor = if (anemia) AmberBg else GreenBg,
             contentColor = if (anemia) AmberText else GreenText
         )
+        eye.estHb?.let { est ->
+            Spacer(Modifier.height(10.dp))
+            Text("Perkiraan Hb dari foto", style = MaterialTheme.typography.labelMedium, color = MutedText)
+            BigValue(hbText(est), "g/dL")
+            hbErrorText(eye.estHbError)?.let { Caption("Rata-rata meleset $it pada data uji") }
+        }
         eye.score?.let { score ->
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Skor ${(score * 100).roundToInt()}/100" +
+                text = "Skor AI ${(score * 100).roundToInt()}/100" +
                     (eye.scoreThreshold?.let { " · batas ${(it * 100).roundToInt()}/100" } ?: ""),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
@@ -224,7 +231,13 @@ private fun EyeCard(eye: Screening?, onAiScan: () -> Unit) {
             )
         }
         Spacer(Modifier.height(6.dp))
-        Caption(listOfNotNull(eye.atText(), "Model dilatih pada orang dewasa, belum khusus ibu hamil.").joinToString(" · "))
+        Caption(
+            listOfNotNull(
+                eye.atText(),
+                if (eye.estHb != null) "perkiraan dari warna konjungtiva, bukan Hb darah" else null,
+                "model dilatih pada orang dewasa, belum khusus ibu hamil"
+            ).joinToString(" · ")
+        )
     }
 }
 

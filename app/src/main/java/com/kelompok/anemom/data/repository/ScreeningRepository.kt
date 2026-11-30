@@ -26,7 +26,13 @@ data class Screening(
     val measuredAt: String?,
     /** `anemia` | `non_anemia` */
     val label: String?,
+    /**
+     * Estimasi Hb (g/dL). AI mata: dari warna konjungtiva (model penelitian); PPG: dari fitur smartband
+     * (eksperimental). Bukan kadar Hb darah; saran tetap dari [label] atau Hb lab.
+     */
     val estHb: Float?,
+    /** Galat rata-rata model estimasi Hb mata pada data uji (g/dL); null bila tidak diketahui. */
+    val estHbError: Float? = null,
     val confidence: Float?,
     /** Peluang anemia menurut model (0..1); lebih bermakna untuk ditampilkan daripada [confidence]. */
     val score: Float?,
@@ -119,6 +125,7 @@ private fun ScreeningDto.toModel() = Screening(
     measuredAt = measuredAt,
     label = label,
     estHb = estHb?.toFloat(),
+    estHbError = estHbError?.toFloat(),
     confidence = confidence?.toFloat(),
     score = score?.toFloat(),
     scoreThreshold = scoreThreshold?.toFloat(),

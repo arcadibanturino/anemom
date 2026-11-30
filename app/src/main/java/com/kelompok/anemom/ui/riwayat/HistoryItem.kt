@@ -70,14 +70,15 @@ internal fun HistoryItem.icon(): ImageVector = when (kind) {
     HistoryKind.PPG -> Icons.Outlined.Watch
 }
 
-/** Angka utama: "10,8 g/dL", "Skor 68/100", atau status proses. */
+/** Angka utama: "10,8 g/dL", "Estimasi 10,8 g/dL", "Skor 68/100", atau status proses. */
 internal fun HistoryItem.mainValue(): String = when (this) {
     is HistoryItem.Hb -> "${hbText(result.value)} g/dL"
     is HistoryItem.Scan -> when {
         screening.status == "queued" || screening.status == "processing" -> "Sedang diproses"
         screening.status == "failed" -> "Gagal diproses"
-        screening.score != null -> "Skor ${(screening.score * 100).toInt()}/100"
+        // AI mata model v2 dan PPG punya estimasi Hb; hasil AI mata lama hanya punya skor.
         screening.estHb != null -> "Estimasi ${hbText(screening.estHb)} g/dL"
+        screening.score != null -> "Skor ${(screening.score * 100).toInt()}/100"
         else -> "Tercatat"
     }
 }
@@ -111,11 +112,14 @@ internal fun HistoryItem.sourceLine(): String = when (this) {
     is HistoryItem.Scan -> if (kind == HistoryKind.PPG) {
         "Sumber: Smartband PPG · Sinyal optik, bukan tes Hb."
     } else {
-        "Sumber: AI Scan Mata · Skor skrining AI, bukan kadar Hb darah."
+        "Sumber: AI Scan Mata · Perkiraan dari warna konjungtiva, bukan kadar Hb darah."
     }
 }
 
 internal fun hbText(value: Float): String = String.format(indonesian, "%.1f", value)
+
+/** "±1,3 g/dL" untuk galat rata-rata estimasi Hb; null bila tidak diketahui. */
+internal fun hbErrorText(error: Float?): String? = error?.let { "±${hbText(it)} g/dL" }
 
 internal fun trimesterText(week: Int): String = when {
     week <= 13 -> "Trimester pertama"

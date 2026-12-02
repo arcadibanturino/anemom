@@ -55,17 +55,19 @@ data class AiScanUiState(
 class AiScanViewModel(
     private val segmenterProvider: () -> ConjunctivaSegmenter,
     private val screeningRepository: ScreeningRepository,
-    private val cacheDir: File
+    private val cacheDir: File,
+    /** Model untuk petunjuk live; bawaan sama dengan [segmenterProvider] (flavor `unet`). */
+    private val liveProvider: () -> ConjunctivaSegmenter = segmenterProvider
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AiScanUiState())
     val uiState: StateFlow<AiScanUiState> = _uiState.asStateFlow()
 
     /**
-     * Model segmentasi yang sama, untuk petunjuk live di kamera ([LiveEyeAnalyzer]).
+     * Model untuk petunjuk live di kamera ([LiveEyeAnalyzer]); dijalankan tiap frame, jadi harus ringan.
      * Dipanggil dari thread analisis, bukan thread utama (memuat model butuh waktu).
      */
-    val liveSegmenterProvider: () -> ConjunctivaSegmenter get() = segmenterProvider
+    val liveSegmenterProvider: () -> ConjunctivaSegmenter get() = liveProvider
 
     /** Dipanggil layar setelah foto diambil dan dipotong sesuai kotak panduan. */
     fun onPhotoCaptured(croppedPhoto: Bitmap) {

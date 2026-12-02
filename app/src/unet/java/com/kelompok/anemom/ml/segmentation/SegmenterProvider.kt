@@ -9,4 +9,8 @@ import android.content.Context
  */
 object SegmenterProvider {
     fun create(context: Context): ConjunctivaSegmenter = UnetTfliteSegmenter(context.applicationContext)
+
+    /** Petunjuk live memakai model yang sama dengan foto akhir (satu instance). */
+    @Suppress("UNUSED_PARAMETER")
+    fun createLive(context: Context, final: ConjunctivaSegmenter): ConjunctivaSegmenter = final
 }

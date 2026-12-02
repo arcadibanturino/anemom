@@ -83,7 +83,12 @@ object AppViewModelProvider {
         initializer {
             val app = anemomApp()
             // Model segmentasi dimuat saat foto pertama diperiksa, bukan saat layar dibuka.
-            AiScanViewModel({ app.container.segmenter }, app.container.screeningRepository, app.cacheDir)
+            AiScanViewModel(
+                { app.container.segmenter },
+                app.container.screeningRepository,
+                app.cacheDir,
+                { app.container.liveSegmenter }
+            )
         }
     }
 }

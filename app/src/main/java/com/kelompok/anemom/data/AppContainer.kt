@@ -66,5 +66,11 @@ class AppContainer(context: Context) {
      * dimuat saat pertama kali dipakai layar AI Scan Mata.
      */
     val segmenter: ConjunctivaSegmenter by lazy { SegmenterProvider.create(appContext) }
+
+    /**
+     * Model untuk petunjuk live kamera (dipanggil belasan kali per detik). Flavor `unet`: sama dengan [segmenter].
+     * Flavor `yolo`: U-Net yang ringan; YOLO hanya dipakai pada foto akhir.
+     */
+    val liveSegmenter: ConjunctivaSegmenter by lazy { SegmenterProvider.createLive(appContext, segmenter) }
 }
 private const val USE_SIMULATED_SMARTBAND = false

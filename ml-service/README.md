@@ -10,7 +10,7 @@ anemom_ml/features.py        fitur warna G1 (tahap 2)                           
 anemom_ml/classifier.py      klasifikasi + estimasi Hb dari bundle joblib         (BERSAMA)
 anemom_ml/ppg.py             estimasi Hb dari fitur PPG smartband (model JSON)    (BERSAMA)
 anemom_ml/segmenters/unet.py U-Net (.tflite yang sama dengan di HP)               (tim U-Net)
-anemom_ml/segmenters/yolo.py YOLOv8-seg                                           (tim YOLO, belum dibuat)
+anemom_ml/segmenters/yolo.py YOLOv8-seg (konjungtiva_v1_best.pt, models/segmentation/yolo/best.pt)  (tim YOLO)
 tools/compare_segmenters.py  Dice/IoU/waktu tiap segmenter pada data uji yang sama
 tools/train_eye_v2.py        latih ulang model mata v2 dari dataset Eyes-defy-anemia
 models/                      berkas model (dataset TIDAK disimpan di repo)
